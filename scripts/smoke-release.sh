@@ -5,10 +5,12 @@ if [ -z "$release_tag" ]; then
     exit 1
 fi
 
-if ! curl --fail --location \
-  --output cairn \
-  "https://github.com/Macthoir/cairn-durable-agent-execution/releases/download/${release_tag}/cairn_${release_tag}_darwin_arm64"; then
-    echo "Failed to download release tag ${release_tag}"
+if ! gh release download "$release_tag" \
+    --repo Macthoir/cairn-durable-agent-execution \
+    --pattern "cairn_${release_tag}_darwin_arm64" \
+    --clobber \
+    --output cairn; then
+    echo "Failed to download release ${release_tag}" >&2
     exit 1
 fi
 

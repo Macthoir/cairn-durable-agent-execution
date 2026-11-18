@@ -42,13 +42,24 @@ PR-only; the Release workflow runs its own race tests on every matching tag.
 
 ## Download and verify
 
-On macOS Apple Silicon, with an existing published tag:
+On macOS Apple Silicon, install GitHub CLI (`gh`) and authenticate with
+`gh auth login` using an account with access to this repository. The repository
+is private, so an unauthenticated browser download URL can return HTTP 404
+even when the release exists.
+
+`gh` is a dependency of the download and smoke-check tooling. The Cairn binary
+does not require it to build or run, and it adds no Go module dependencies.
+
+For an existing published tag, download into a fresh temporary directory:
 
 ```sh
 release_tag=v0.1.0
-curl --fail --location \
-  --output cairn \
-  "https://github.com/Macthoir/cairn-durable-agent-execution/releases/download/${release_tag}/cairn_${release_tag}_darwin_arm64"
+download_dir=$(mktemp -d)
+cd "$download_dir"
+gh release download "$release_tag" \
+  --repo Macthoir/cairn-durable-agent-execution \
+  --pattern "cairn_${release_tag}_darwin_arm64" \
+  --output cairn
 chmod +x cairn
 ./cairn version
 ```
@@ -56,6 +67,18 @@ chmod +x cairn
 The command must exit successfully and print the exact tag followed by a
 newline. The downloaded raw binary needs `chmod +x` before execution.
 
-The learner's smoke script should automate downloading a selected tag and
-checking both the command's exit status and its reported version. A local
-cross-build alone does not complete that release verification.
+To automate downloading and checking both the command's exit status and its
+reported version, run the smoke script from a fresh temporary directory.
+Starting at the repository root:
+
+```sh
+smoke_script="$PWD/scripts/smoke-release.sh"
+smoke_dir=$(mktemp -d)
+cd "$smoke_dir"
+bash "$smoke_script" v0.1.0
+```
+
+The script writes `cairn` to its working directory and uses `--clobber` to
+replace an existing download on repeated runs. A fresh directory keeps this
+file separate from other local files. A local cross-build alone does not
+complete release verification.

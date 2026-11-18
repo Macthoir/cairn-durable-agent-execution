@@ -6,3 +6,6 @@
 
 # Local build output
 /bin/
+
+# Local WIP documents
+.scratch

@@ -15,6 +15,8 @@ Limit dependencies to the minimum.
 
 Ask three kinds of questions: predict the behavior, fill in the blank on Go idioms, and decide-before-reveal design questions.
 
+Introduce new topics with multiple-choice questions, including for predict, fill-in-the-blank, and decide-before-reveal prompts. Give concrete, clearly distinguished options without revealing the correct answer before I choose. Move to open-ended questions as I demonstrate understanding or ask for fewer hints.
+
 After a slice lands, ask 3–5 questions about the diff before moving on.
 
 I write the tests and my own additions. You implement the rest and explain it.
