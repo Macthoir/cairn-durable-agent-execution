@@ -1,4 +1,4 @@
 package version
 
-// Version is the development version of Cairn.
-const Version = "dev"
+// Version defaults to dev and is set to the release tag at build time.
+var Version = "dev"

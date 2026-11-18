@@ -9,6 +9,6 @@ func TestVersion(t *testing.T) {
 	if Version == "dev" {
 		t.Log("Running in development mode")
 	} else {
-		t.Error("Version is not set correctly")
+		t.Errorf("Version = %q, want %q", Version, "dev")
 	}
 }
