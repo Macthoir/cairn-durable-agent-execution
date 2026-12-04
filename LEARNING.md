@@ -2,6 +2,40 @@
 
 Misses from Learner Mode sessions, with the correct answer.
 
+## 2026-11-17 — First event codec test review
+
+### Construct the envelope using its declared field types
+- **My attempt:** Construct `event.Event` with an integer RunID and string Seq, Version, RecordedAt, and Payload.
+- **Correct:** Event is the payload interface; Envelope holds metadata and a payload. Use string RunID, uint64 Position and Seq, uint32 Version, time.Time RecordedAt, and a pointer to a concrete payload such as StepStarted. Import the event package using its module-qualified path.
+
+### Subtest names are strings and tests must belong to their package
+- **My attempt:** Pass an integer RunID to t.Run and copy command tests referring to flagtests and run into event_test.
+- **Correct:** t.Run requires a string name. Command test helpers are not available in the event package; keep command tests in cmd/cairn and test the codec through Encode and Decode here.
+
+### Round trips compare values rather than pointer identities
+- **My attempt:** Compare complete envelopes using `got != e`.
+- **Correct:** Decode constructs a new payload pointer, so pointer equality does not establish payload value equality. Compare metadata fields, compare timestamps with Time.Equal, and check the decoded payload's concrete type and field values.
+
+## 2026-11-17 — JSON decoding and required fields
+
+### Missing fields retain their zero values
+- **My answer:** JSON decoding automatically fails when `step_id` is missing.
+- **Correct:** Decoding into a fresh struct succeeds and leaves a missing string field as `""`. Required-field validation is separate from JSON decoding and unknown-field rejection.
+
+### Unknown-field rejection does not validate known field values
+- **My answer:** Enable unknown-field rejection to reject an empty `step_id`, using an upfront sniff test.
+- **Correct:** Unknown-field rejection rejects unrecognized field names, not empty values in recognized fields. Decode the JSON and explicitly validate that `StepID` is nonempty; JSON tags do not make fields required. Input size limits can bound work before decoding, but do not replace structural decoding and semantic validation.
+- **Variant answer:** With unknown-field rejection enabled, `{"step_id":"build","surprise":true}` succeeds because `step_id` is valid.
+- **Correction:** Decoding rejects the unknown `surprise` field regardless of whether recognized fields have valid values.
+- **Follow-up answer:** For `{"step_id":""}`, decoding succeeds and explicit nonempty-ID validation rejects it. Correct.
+
+## 2026-11-17 — Event failure phases
+
+### StepStarted records an attempt, not successful process startup
+- **My answer:** Infer startup failure versus execution failure from whether `StepStarted` precedes `StepFailed`.
+- **Correct:** Record `StepStarted` before launching work that could produce side effects. A launch failure can therefore follow `StepStarted`; record the failure phase in the `StepFailed` payload if that distinction is needed. That payload is part of the ledger's ground truth.
+- **Follow-up answer:** After `StepStarted`, an external side effect, and a crash without a recorded outcome, the outcome is unknown; retry safety depends on the action's guarantees. Correct.
+
 ## 2026-11-17 — Release smoke script review
 
 ### Separate the condition command from then
@@ -201,3 +235,20 @@ Misses from Learner Mode sessions, with the correct answer.
 ### Package import paths combine the module path and package directory
 - **My answer:** Unsure how the module path combines with `pkg/version`.
 - **Correct:** The module declaration supplies the prefix `github.com/Macthoir/cairn-durable-agent-execution`; append the package directory relative to the module root to get `github.com/Macthoir/cairn-durable-agent-execution/pkg/version`. After importing that path, callers normally refer to its exported constant as `version.Version`, using the package name.
+
+## 2026-11-17 — Test package clause
+
+### An external test package matches an import-qualified test
+- **My answer:** `package event` (A), so the test sits inside the package.
+- **Correct:** `package event_test` (B). The existing test imports `pkg/event` and writes `event.Event`, `event.Encode`, and `event.Decode`, which only compile from outside the package. `package event` is valid for testing unexported helpers, but it doesn't fit this file.
+
+## 2026-11-17 — Payload comparison in the round-trip test
+
+### Interface values compare by dynamic type and value
+- **My answer:** `got.Payload != e.Payload` fails to compile because interfaces can't be compared with `!=`; fixed by dereferencing the pointer.
+- **Correct:** Comparing interface values with `!=` compiles. The comparison is true when both dynamic types and values match. Decode stores `*event.StepStarted` while `e.Payload` holds a `event.StepStarted` value, so the types differ and the condition is always true, failing every round trip. Dereferencing `got.Payload` doesn't compile because it is an interface, not a pointer. Assert the concrete type with `p, ok := got.Payload.(*event.StepStarted)`, fail if `!ok`, then compare `p.StepID` and `p.Epoch`.
+- **Follow-up answer:** Changed line 56 to `!*got.RecordedAt.Equal(...)` instead of line 57. This doesn't compile: `*` on a bool is invalid, and the payload line is unchanged.
+
+### Type assertions to a pointer type succeed for a stored pointer
+- **My answer:** `got.Payload.(*event.StepStarted)` returns `ok == false` because the assertion needs a value type.
+- **Correct:** `ok` is `true` when the interface's dynamic type is `*event.StepStarted`, and `p` is that pointer. The assertion matches the exact dynamic type, so the form `p, ok := x.(T)` returns `ok == false` rather than panicking when the type differs.
