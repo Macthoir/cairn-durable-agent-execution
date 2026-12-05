@@ -1,0 +1,11 @@
+# Test binaries built with `go test -c`
+*.test
+
+# Coverage profiles from `go test -coverprofile`
+*.out
+
+# Local build output
+/bin/
+
+# Local WIP documents
+.scratch

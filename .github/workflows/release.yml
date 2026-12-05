@@ -1,0 +1,75 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tagged commit
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Validate release tag
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: '[[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)"
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run race tests
+        run: go test -race ./...
+
+      - name: Build macOS Apple Silicon executable
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          CGO_ENABLED: '0'
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          go build -trimpath \
+            -ldflags "-X github.com/Macthoir/cairn-durable-agent-execution/pkg/version.Version=$RELEASE_TAG" \
+            -o "dist/cairn_${RELEASE_TAG}_darwin_arm64" ./cmd/cairn
+
+      - name: Save checked binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-binary
+          path: dist/cairn_*
+          if-no-files-found: error
+
+  publish:
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download checked binary
+        uses: actions/download-artifact@v4
+        with:
+          name: release-binary
+          path: dist
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$RELEASE_TAG" \
+            "dist/cairn_${RELEASE_TAG}_darwin_arm64" \
+            --verify-tag --title "$RELEASE_TAG"

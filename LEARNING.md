@@ -2,6 +2,130 @@
 
 Misses from Learner Mode sessions, with the correct answer.
 
+## 2026-11-17 — First event codec test review
+
+### Construct the envelope using its declared field types
+- **My attempt:** Construct `event.Event` with an integer RunID and string Seq, Version, RecordedAt, and Payload.
+- **Correct:** Event is the payload interface; Envelope holds metadata and a payload. Use string RunID, uint64 Position and Seq, uint32 Version, time.Time RecordedAt, and a pointer to a concrete payload such as StepStarted. Import the event package using its module-qualified path.
+
+### Subtest names are strings and tests must belong to their package
+- **My attempt:** Pass an integer RunID to t.Run and copy command tests referring to flagtests and run into event_test.
+- **Correct:** t.Run requires a string name. Command test helpers are not available in the event package; keep command tests in cmd/cairn and test the codec through Encode and Decode here.
+
+### Round trips compare values rather than pointer identities
+- **My attempt:** Compare complete envelopes using `got != e`.
+- **Correct:** Decode constructs a new payload pointer, so pointer equality does not establish payload value equality. Compare metadata fields, compare timestamps with Time.Equal, and check the decoded payload's concrete type and field values.
+
+## 2026-11-17 — JSON decoding and required fields
+
+### Missing fields retain their zero values
+- **My answer:** JSON decoding automatically fails when `step_id` is missing.
+- **Correct:** Decoding into a fresh struct succeeds and leaves a missing string field as `""`. Required-field validation is separate from JSON decoding and unknown-field rejection.
+
+### Unknown-field rejection does not validate known field values
+- **My answer:** Enable unknown-field rejection to reject an empty `step_id`, using an upfront sniff test.
+- **Correct:** Unknown-field rejection rejects unrecognized field names, not empty values in recognized fields. Decode the JSON and explicitly validate that `StepID` is nonempty; JSON tags do not make fields required. Input size limits can bound work before decoding, but do not replace structural decoding and semantic validation.
+- **Variant answer:** With unknown-field rejection enabled, `{"step_id":"build","surprise":true}` succeeds because `step_id` is valid.
+- **Correction:** Decoding rejects the unknown `surprise` field regardless of whether recognized fields have valid values.
+- **Follow-up answer:** For `{"step_id":""}`, decoding succeeds and explicit nonempty-ID validation rejects it. Correct.
+
+## 2026-11-17 — Event failure phases
+
+### StepStarted records an attempt, not successful process startup
+- **My answer:** Infer startup failure versus execution failure from whether `StepStarted` precedes `StepFailed`.
+- **Correct:** Record `StepStarted` before launching work that could produce side effects. A launch failure can therefore follow `StepStarted`; record the failure phase in the `StepFailed` payload if that distinction is needed. That payload is part of the ledger's ground truth.
+- **Follow-up answer:** After `StepStarted`, an external side effect, and a crash without a recorded outcome, the outcome is unknown; retry safety depends on the action's guarantees. Correct.
+
+## 2026-11-17 — Release smoke script review
+
+### Separate the condition command from then
+- **My attempt:** End the curl command with `"..." then` on the same line.
+- **Correct:** Write `"..."; then`, or put `then` on the next line. The shell requires a command separator before the `then` keyword.
+
+### Add executable permission with chmod +x
+- **My attempt:** Use `chmod -x cairn` to make the downloaded binary executable.
+- **Correct:** `chmod +x cairn` adds executable permission; `chmod -x cairn` removes it.
+
+### Shell positional arguments start at one
+- **My attempt:** Read the release tag from `$0`.
+- **Correct:** `$0` is the script's invocation name; `$1` is the first supplied argument. Handle a missing first argument explicitly.
+
+### Every failed download must stop the smoke check
+- **My attempt:** Use `set +e` and stop only when curl exits with status 22.
+- **Correct:** `set +e` disables automatic exit on failure. Treat every nonzero curl status as failure, including network and local write errors, and stop if making the binary executable fails. Otherwise the script can continue and execute a stale local binary.
+
+### Successful execution does not prove the release version
+- **My attempt:** Check only the exit status of `./cairn version`.
+- **Correct:** Also capture the reported version and compare it with the requested tag; a successful command printing `dev` must fail the smoke check.
+
+## 2026-11-16 — Release version injection
+
+### The linker can set a string variable, not a constant
+- **My answer:** Both `var Version = "dev"` and `const Version = "dev"` can be overridden by linker `-X`.
+- **Correct:** Use `var Version = "dev"`. The linker's `-X importpath.name=value` option sets a string variable initialized with a constant string expression (or left uninitialized); it cannot override a Go constant.
+
+## 2026-11-16 — Command test buffer scope
+
+### Check empty stderr separately from substring matching
+- **My attempt:** Fail when `!strings.Contains(actual, expected) && actual == ""`.
+- **Correct:** When the expected stderr is empty, fail if actual stderr is nonempty. Otherwise, fail if actual stderr does not contain the expected substring. Joining the original conditions with `&&` lets nonempty unexpected stderr pass, including error output missing `Usage:`.
+
+### Create fresh buffers inside each subtest
+- **My answer:** Declare `var outBuf, errBuf bytes.Buffer` after the loop.
+- **Correct:** Declare the buffers inside the `t.Run` callback, before calling `run`. Each callback invocation then gets fresh buffers; a declaration after the loop is unavailable to the earlier calls and cannot isolate their output.
+
+## 2026-11-15 — Command test review
+
+### Version output includes a newline
+- **My attempt:** Expected `version.Version` as the full stdout value.
+- **Correct:** The agreed command contract requires `version.Version + "\n"`; compare the complete output so a missing newline fails.
+
+### Unknown commands and extra arguments are distinct cases
+- **My attempt:** Used `[]string{"version", "unknown"}` as the unknown-command case.
+- **Correct:** That tests an extra argument after a valid command. Also test `[]string{"unknown"}` to cover dispatch of an unsupported command.
+
+### Assert the agreed usage contract
+- **My attempt:** Required exact error sentences and a complete usage layout containing `Usage of cairn:`.
+- **Correct:** The agreed contract requires stderr to contain `Usage:`. Assert that substring until exact wording is deliberately made part of the contract.
+
+## 2026-11-15 — Slice 00 diff review
+
+### Go executables use package main and func main
+- **My answer:** An executable declares `package cairn` and starts in `func run()`.
+- **Correct:** A Go executable declares `package main` and starts in `func main()`. The directory `cmd/cairn` supplies the command name; a helper named `run` only executes if called.
+
+### The module directive selects Go; the cache does not
+- **My answer:** With `go-version-file: go.mod`, setup-go obtains the requested Go version from the dependency cache.
+- **Correct:** setup-go reads the `go` directive in `go.mod` to select the requested Go version. Caching reuses downloaded material to save time; it does not choose the version.
+
+## 2026-11-15 — CI prerequisites
+
+### A successful workflow does not prove a skipped test ran
+- **My answer:** The green push run proves GitHub executed the test because we are not performing a PR.
+- **Correct:** This workflow runs race tests only on pull-request events. The push run passed vet and formatting but skipped the test step, so it provides no evidence that GitHub executed `TestVersion`.
+- **Variant answer:** A green workflow with its test step skipped proves the test passed.
+- **Correction:** Only the executed checks passed. A skipped test has neither a passing nor a failing test result; inspect its step status and log to establish that it ran.
+
+### Reading a Go version and caching are separate concerns
+- **My answer:** Read the Go version from `go.mod` without repeating it in the workflow because it will be cached.
+- **Correct:** Reading `go.mod` avoids maintaining the required Go version in two places. Caching can speed up setup or dependency work, but it does not choose the required version or replace version configuration.
+- **Follow-up answer:** `go-version: go.mod`.
+- **Correction:** `go-version` accepts a version specification, not a filename. Use `go-version-file: go.mod` to read the required version from the module file.
+
+### Event filters and job conditions control different things
+- **My answer:** Select tests based on the type of change; trigger pushes only on `main` and `master`.
+- **Correct:** The agreed split is based on event type: style on pushes and application tests on pull requests. Workflow event filters decide whether a workflow starts; job conditions decide which jobs run within it. Filtering pushes to `main` and `master` excludes feature-branch pushes, so those pushes would not receive the intended style checks.
+
+### `./` names one package; `./...` matches packages recursively
+- **My answer:** `go test -race ./`
+- **Correct:** Use `go test -race ./...` to test all packages beneath the current directory. `./` tests only the current directory's package and would miss `pkg/version` when run from this repository's root.
+- **Variant answer:** `./pkg/version`.
+- **Correction:** That selects the specific `pkg/version` package. It includes today's test, but future sibling packages would be skipped; `./...` recursively selects all packages beneath the repository root.
+
+### Checking out source is only part of preparing a runner
+- **My answer:** Pull the latest code from git onto the machine before running `go test -race ./...`.
+- **Correct:** Check out the revision associated with the triggering event, rather than arbitrary latest code, and make the required Go toolchain available. Dependency downloads must be possible when needed, and the race detector requires CGO and a supported C compiler/platform.
+
 ## 2026-11-12 — README schema review
 
 ### Unrecorded side effects look like "never started"
@@ -83,3 +207,48 @@ Misses from Learner Mode sessions, with the correct answer.
 ### The subscriber owns its cursor and its dedup; the ledger never "clears"
 - **My answer:** Unconsumed events persist until cleared. The subscriber gets 501–507. The Run Store dedupes by pos/seq.
 - **Correct:** The ledger keeps every event forever. The stream is just "read from seq N" and doesn't track what anyone consumed. A subscriber resumes from the *last cursor it saved*, so everything it processed after that save is delivered again. That's at-least-once, which was right. Duplicates are the subscriber's job: make its handler idempotent on `seq`, or commit its cursor in the same transaction as its own side effects. The Run Store never sees subscriber state.
+
+## 2026-11-14 — Slice 00: toolchain and CI
+
+### `go.mod` doesn't list files; `go test` fails on an empty package list
+- **My answer:** Fails, because the files go.mod expects wouldn't be found.
+- **Correct:** It does fail, but for a different reason. `go.mod` only declares the module path, Go version, and dependencies. It never lists source files; packages are just directories with `.go` files in them. The pattern `./...` matches zero packages, and `go test` treats an empty package list as fatal (`base.Fatalf("no packages to test")` in `cmd/go/internal/test/test.go`), so it exits 1. That's why slice 00 needs at least one package with a test before CI can go green.
+
+## 2026-11-15 — Slice 00: module paths and formatting
+
+### A module path identifies where consumers import the code
+- **My answer:** Use `cairn-durable-agent-execution` because it is more descriptive than `cairn`.
+- **Correct:** Readability is useful, but a module path also supplies the import prefix and helps Go locate published code. Use `github.com/Macthoir/cairn-durable-agent-execution` for this repository; a bare name can work locally but does not give external consumers a normal discoverable repository path.
+
+### The formatting check examines output, not the subcommand's exit status
+- **My answer:** `test` returns true/false based on the subcommand; I don't know the command or what `-l` does.
+- **Correct:** `gofmt -l .` lists files whose formatting differs from gofmt's output without rewriting them. Shell command substitution captures that text, and `test -z` succeeds with exit status 0 when the captured string is empty; it does not directly test gofmt's exit status.
+
+### External test packages import the module-qualified package path
+- **My answer:** Declare `package version_test` and import `"version"`.
+- **Correct:** `version_test` is a valid external test package, but a local package import uses the module path plus its directory: `github.com/Macthoir/cairn-durable-agent-execution/pkg/version`. With `package version` instead, the test belongs to the package being tested and can reference `Version` directly without importing itself.
+
+### A test must reject values that violate its contract
+- **My answer:** Fail for an empty version, log for `"dev"`, and do nothing for other values.
+- **Correct:** The agreed contract is `Version == "dev"`, so every other value must fail. `t.Log` supplies diagnostic output; it does not assert a condition or fail the test.
+
+### Package import paths combine the module path and package directory
+- **My answer:** Unsure how the module path combines with `pkg/version`.
+- **Correct:** The module declaration supplies the prefix `github.com/Macthoir/cairn-durable-agent-execution`; append the package directory relative to the module root to get `github.com/Macthoir/cairn-durable-agent-execution/pkg/version`. After importing that path, callers normally refer to its exported constant as `version.Version`, using the package name.
+
+## 2026-11-17 — Test package clause
+
+### An external test package matches an import-qualified test
+- **My answer:** `package event` (A), so the test sits inside the package.
+- **Correct:** `package event_test` (B). The existing test imports `pkg/event` and writes `event.Event`, `event.Encode`, and `event.Decode`, which only compile from outside the package. `package event` is valid for testing unexported helpers, but it doesn't fit this file.
+
+## 2026-11-17 — Payload comparison in the round-trip test
+
+### Interface values compare by dynamic type and value
+- **My answer:** `got.Payload != e.Payload` fails to compile because interfaces can't be compared with `!=`; fixed by dereferencing the pointer.
+- **Correct:** Comparing interface values with `!=` compiles. The comparison is true when both dynamic types and values match. Decode stores `*event.StepStarted` while `e.Payload` holds a `event.StepStarted` value, so the types differ and the condition is always true, failing every round trip. Dereferencing `got.Payload` doesn't compile because it is an interface, not a pointer. Assert the concrete type with `p, ok := got.Payload.(*event.StepStarted)`, fail if `!ok`, then compare `p.StepID` and `p.Epoch`.
+- **Follow-up answer:** Changed line 56 to `!*got.RecordedAt.Equal(...)` instead of line 57. This doesn't compile: `*` on a bool is invalid, and the payload line is unchanged.
+
+### Type assertions to a pointer type succeed for a stored pointer
+- **My answer:** `got.Payload.(*event.StepStarted)` returns `ok == false` because the assertion needs a value type.
+- **Correct:** `ok` is `true` when the interface's dynamic type is `*event.StepStarted`, and `p` is that pointer. The assertion matches the exact dynamic type, so the form `p, ok := x.(T)` returns `ok == false` rather than panicking when the type differs.
