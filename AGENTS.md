@@ -9,6 +9,7 @@ Issues and specs are local markdown files under `.scratch/<feature>/`. See `docs
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
 ### Learner Mode
+
 I attempt first. Don’t reveal a recommendation, answer or code until I’ve committed an answer.
 
 Limit dependencies to the minimum.

@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     tags:
-      - 'v*'
+      - "v*"
 
 permissions:
   contents: read
@@ -38,7 +38,7 @@ jobs:
         env:
           GOOS: darwin
           GOARCH: arm64
-          CGO_ENABLED: '0'
+          CGO_ENABLED: "0"
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           go build -trimpath \
